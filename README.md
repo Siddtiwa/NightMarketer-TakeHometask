@@ -24,6 +24,8 @@ and do not require Tesseract.
 
 ## Outputs and repeatability
 
+`invoices.sqlite3` and `output/` are generated sample artifacts from running the importer on `fixtures/`. Delete and regenerate them with the run command above.
+
 - `output/results.json` contains fields, status, review reasons, validation checks
   and the OCR file path relative to the output directory.
 - `output/needs_review.json` contains only records requiring review.
@@ -72,10 +74,14 @@ OCR and extracted values, record corrections and revalidate before posting.
 Bounded retries with image preprocessing could improve poor scans. Concurrent
 writers and crash-safe publication of output files need additional coordination.
 
+## Design notes
+
+- The duplicate key combines the case-folded, whitespace-normalized vendor and invoice number.
+- Money is stored as integer minor units (paise for INR), never as float.
+- A slash date is accepted only when it matches a validated invoice with the same key, currency and amounts. Otherwise it goes to `needs_review`.
+- Scans are keyed by filename and SHA-256. Repeat runs keep the duplicate copy linked to the same invoice.
+
 ## Python/database issue
 
-During this implementation, sorting filenames put the copy before the original.
-Its slash date could not safely be interpreted alone. I changed the import to
-process validated ISO dates first and then corroborate the copy against the
-stored invoice. I wrote the parser and database changes for this project; no team
-contribution or prior employment experience is claimed here.
+TODO (author): one real past issue - problem, root cause, what I did myself,
+what my team did, outcome.
