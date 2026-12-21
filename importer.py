@@ -100,7 +100,7 @@ def corroborate_date(db, fields, reasons):
 
 
 def migrate(db):
-    """Apply SQL migrations in order, including the pre-migration schema."""
+    """Apply SQL migrations in order."""
     db.execute("PRAGMA foreign_keys = ON")
     db.execute("CREATE TABLE IF NOT EXISTS schema_migrations "
                "(version TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
@@ -111,27 +111,10 @@ def migrate(db):
             continue
         with db:
             db.execute("BEGIN")
-            legacy = migration.name == "001_init.sql" and bool(
-                db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='scans'").fetchone())
-            if legacy:
-                db.execute("ALTER TABLE scans RENAME TO scans_legacy")
-                db.execute("ALTER TABLE invoices RENAME TO invoices_legacy")
             # Migration files contain simple SQL statements.
             for statement in migration.read_text(encoding="utf-8").split(";"):
                 if statement.strip():
                     db.execute(statement)
-            if legacy:
-                db.execute("INSERT INTO invoices(id,vendor_key,number_key,vendor,invoice_number,"
-                           "invoice_date,currency,subtotal,tax,total) SELECT id,vendor_key,number_key,"
-                           "vendor,invoice_number,invoice_date,currency,subtotal,tax,total FROM invoices_legacy")
-                for path, name, raw, status, reason, invoice_id in db.execute(
-                        "SELECT source_path,source_filename,raw_text,status,reason,invoice_id FROM scans_legacy"):
-                    resolved = Path(path).resolve()
-                    digest = hashlib.sha256(resolved.read_bytes()).hexdigest() if resolved.is_file() else None
-                    db.execute("INSERT INTO scans(source_path,source_filename,sha256,raw_text,status,reason,invoice_id) "
-                               "VALUES(?,?,?,?,?,?,?)", (str(resolved), name, digest, raw, status, reason, invoice_id))
-                db.execute("DROP TABLE scans_legacy")
-                db.execute("DROP TABLE invoices_legacy")
             db.execute("INSERT INTO schema_migrations(version) VALUES(?)", (version,))
 
 
@@ -153,33 +136,33 @@ def validation(fields, reasons):
 def save_scan(db, path, raw, fields, reasons, digest=None):
     corroborate_date(db, fields, reasons)
     status, invoice_id = "needs_review", None
-    source_path = str(path.resolve())
+    if digest is None:
+        digest = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
     if not reasons:
         identity = (key(fields["vendor"]), key(fields["invoice_number"]))
         payload = tuple(fields[k] for k in
                         ("invoice_date", "currency", "subtotal", "tax", "total"))
         row = db.execute(
-            "SELECT id, invoice_date, currency, subtotal, tax, total FROM invoices "
-            "WHERE vendor_key=? AND number_key=?", identity).fetchone()
+            "SELECT id, invoice_date, currency, subtotal, tax, total, first_scan_filename, first_scan_sha256 "
+            "FROM invoices WHERE vendor_key=? AND number_key=?", identity).fetchone()
         if row:
-            if tuple(row[1:]) == payload:
-                original = db.execute("SELECT 1 FROM scans WHERE source_path=? AND status='valid' "
-                                      "AND invoice_id=?", (source_path, row[0])).fetchone()
-                status, invoice_id = ("valid" if original else "duplicate"), row[0]
+            if tuple(row[1:6]) == payload:
+                status = "valid" if (path.name, digest) == tuple(row[6:8]) else "duplicate"
+                invoice_id = row[0]
             else:
                 reasons.append("duplicate key conflicts with stored invoice")
         else:
             cur = db.execute(
                 "INSERT INTO invoices(vendor_key, number_key, vendor, invoice_number, "
-                "invoice_date, currency, subtotal, tax, total) VALUES(?,?,?,?,?,?,?,?,?)",
-                (*identity, fields["vendor"], fields["invoice_number"], *payload))
+                "invoice_date, currency, subtotal, tax, total, first_scan_filename, first_scan_sha256) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (*identity, fields["vendor"], fields["invoice_number"], *payload, path.name, digest))
             status, invoice_id = "valid", cur.lastrowid
     db.execute(
-        "INSERT INTO scans(source_path,source_filename,sha256,raw_text,status,reason,invoice_id) "
-        "VALUES(?,?,?,?,?,?,?) ON CONFLICT(source_path) DO UPDATE SET "
-        "source_filename=excluded.source_filename, sha256=excluded.sha256, raw_text=excluded.raw_text, "
-        "status=excluded.status, reason=excluded.reason, invoice_id=excluded.invoice_id",
-        (source_path, path.name, digest, raw, status, "; ".join(reasons) or None, invoice_id))
+        "INSERT INTO scans(source_filename,sha256,raw_text,status,reason,invoice_id) "
+        "VALUES(?,?,?,?,?,?) ON CONFLICT(source_filename,sha256) DO UPDATE SET "
+        "raw_text=excluded.raw_text, status=excluded.status, reason=excluded.reason, invoice_id=excluded.invoice_id",
+        (path.name, digest, raw, status, "; ".join(reasons) or None, invoice_id))
     return {"source_filename": path.name, "fields": fields, "status": status,
             "review_reasons": reasons, "invoice_id": invoice_id}
 
@@ -205,10 +188,10 @@ def write_raw(path, raw):
 def record_error(db, path, exc, digest=None):
     reason = f"{type(exc).__name__}: {exc}"
     db.execute(
-        "INSERT INTO scans(source_path,source_filename,sha256,raw_text,status,reason,invoice_id) "
-        "VALUES(?,?,?,'','needs_review',?,NULL) ON CONFLICT(source_path) DO UPDATE SET "
+        "INSERT INTO scans(source_filename,sha256,raw_text,status,reason,invoice_id) "
+        "VALUES(?,?,'','needs_review',?,NULL) ON CONFLICT(source_filename,sha256) DO UPDATE SET "
         "status=excluded.status, reason=excluded.reason",
-        (str(path.resolve()), path.name, digest, reason))
+        (path.name, digest or "", reason))
     fields = dict.fromkeys(LABELS)
     return {"source_filename": path.name, "fields": fields, "status": "needs_review",
             "review_reasons": [reason], "invoice_id": None, "processing_error": True}

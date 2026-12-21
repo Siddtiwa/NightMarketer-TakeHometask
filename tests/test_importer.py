@@ -1,9 +1,14 @@
 from contextlib import closing
+import os
+import re
+import shutil
 import sqlite3
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from importer import SCHEMA, extract, save_scan
+from importer import SCHEMA, extract, run, save_scan
 
 TEXT = """Invoice: TEST-1
 Vendor: Example Ltd
@@ -59,11 +64,6 @@ class ImportTests(unittest.TestCase):
 
 
 # Integration tests use the committed OCR text, without invoking Tesseract.
-import os
-import tempfile
-from unittest.mock import patch
-from importer import run
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -87,7 +87,7 @@ class RunTests(unittest.TestCase):
 
     def scans(self):
         with closing(sqlite3.connect(self.db)) as db:
-            return db.execute("SELECT * FROM scans ORDER BY source_path").fetchall()
+            return db.execute("SELECT * FROM scans ORDER BY source_filename, sha256").fetchall()
 
     def test_repeat_and_cwd(self):
         first = self.execute()
@@ -142,6 +142,51 @@ class RunTests(unittest.TestCase):
         self.assertFalse((self.out / "ocr" / "invoice-102.png.txt").exists())
         with closing(sqlite3.connect(self.db)) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM invoices").fetchone()[0], 1)
+
+    def test_transient_failure_restores_original_status(self):
+        first = self.execute()
+        def fail_one(path):
+            if path.name == "invoice-101.png":
+                raise RuntimeError("temporary OCR failure")
+            return self.texts[path.name]
+
+        self.execute(fail_one)
+        third = self.execute()
+        self.assertEqual(first, third)
+        statuses = {r["source_filename"]: r["status"] for r in third}
+        self.assertEqual(statuses["invoice-101.png"], "valid")
+        self.assertEqual(statuses["invoice-101-copy.png"], "duplicate")
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM invoices").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT count(*) FROM scans").fetchone()[0], 4)
+
+    def test_portable_scan_identity(self):
+        self.execute()
+        before = (self.out / "results.json").read_bytes()
+        scans = self.scans()
+        other = self.base / "other" / "fixtures"
+        shutil.copytree(self.fixtures, other)
+        with patch.object(self, "fixtures", other):
+            self.execute()
+        self.assertEqual(before, (self.out / "results.json").read_bytes())
+        self.assertEqual(scans, self.scans())
+        self.assertEqual(len(self.scans()), 4)
+
+    def test_database_contains_no_absolute_paths(self):
+        self.execute()
+        with closing(sqlite3.connect(self.db)) as db:
+            tables = db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+            for (table,) in tables:
+                quoted = '"' + table.replace('"', '""') + '"'
+                columns = db.execute(f"PRAGMA table_info({quoted})").fetchall()
+                for _, name, kind, *_ in columns:
+                    if kind.upper() != "TEXT":
+                        continue
+                    column = '"' + name.replace('"', '""') + '"'
+                    for (value,) in db.execute(f"SELECT {column} FROM {quoted}"):
+                        if value is not None:
+                            self.assertFalse(value.startswith("/"), (table, name))
+                            self.assertIsNone(re.search(r"[A-Za-z]:[\\/]", value), (table, name))
 
     def test_missing_tesseract_does_not_write(self):
         with patch("importer.shutil.which", return_value=None):

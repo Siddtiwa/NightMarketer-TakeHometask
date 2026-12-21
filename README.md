@@ -33,10 +33,11 @@ and do not require Tesseract.
 
 A repeat import keeps the original scan valid and the other matching scans
 marked duplicate. With unchanged inputs and OCR text, results and scan rows
-remain unchanged. Scan identity is the resolved absolute path, independent of
-the working directory. The SHA-256 hash records the image bytes. Moving the
-image creates a new scan entry. A database moved to another machine may contain
-paths specific to the original machine.
+remain unchanged. Scan identity is the filename and SHA-256 hash of the image
+bytes. Moving the repository or image does not change this identity. The
+invoice records the filename and hash of its first scan, so a successful retry
+restores its original status. A changed image with the same filename creates a
+separate scan entry.
 
 Exit code 0 means all files were processed, including records needing review for
 data reasons. Exit code 1 indicates an OCR or processing error or a missing
@@ -47,9 +48,9 @@ error for review.
 ## Database and validation
 
 SQL migrations live in `migrations/` and are applied in filename order.
-`schema_migrations` records each version and application time. The runner also
-upgrades the original schema, resolving legacy scan paths against the current
-working directory. A legacy image that is unavailable has no hash.
+`schema_migrations` records each version and application time. The initial
+migration defines the current schema. Databases created with the earlier
+prototype must be regenerated from the fixtures.
 
 The unique key is the whitespace-normalized, case-folded vendor name plus
 invoice number. Matching keys must agree on date, currency and amounts.
