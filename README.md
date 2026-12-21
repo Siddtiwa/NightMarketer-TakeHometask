@@ -80,8 +80,3 @@ writers and crash-safe publication of output files need additional coordination.
 - Money is stored as integer minor units (paise for INR), never as float.
 - A slash date is accepted only when it matches a validated invoice with the same key, currency and amounts. Otherwise it goes to `needs_review`.
 - Scans are keyed by filename and SHA-256. Repeat runs keep the duplicate copy linked to the same invoice.
-
-## Python/database issue
-
-TODO (author): one real past issue - problem, root cause, what I did myself,
-what my team did, outcome.
