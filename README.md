@@ -1,69 +1,75 @@
 # Local invoice importer
 
-Runs Tesseract on each image, extracts labelled fields, validates totals, and stores
-valid invoices and scan provenance in SQLite. The four supplied images are in
-`fixtures/`. Sample results, raw OCR text and the SQLite database are included.
+Runs local Tesseract OCR, extracts labelled invoice fields, validates totals,
+and stores invoices and scan provenance in SQLite. The supplied images live in
+`fixtures/` and sample results are included.
 
 ## Setup
 
-Use Python 3.10 or newer. No third party Python packages are required.
+Use Python 3.10 or newer. Python dependencies are standard library only.
 
-- macOS: `brew install tesseract`
-- Debian/Ubuntu: `sudo apt-get update && sudo apt-get install tesseract-ocr tesseract-ocr-eng`
-- Verify installation: `tesseract --version` and `tesseract --list-langs`
+- macOS requires `brew install tesseract`.
+- Debian/Ubuntu requires `sudo apt-get update && sudo apt-get install tesseract-ocr tesseract-ocr-eng`.
+- Check installation with `tesseract --version` and `tesseract --list-langs`.
 
-From this directory:
+From the repository root, run
 
 ```sh
 python3 importer.py fixtures --output output --database invoices.sqlite3
-python3 -m unittest discover -s tests
+python3 -m unittest discover -s tests -v
 ```
 
-To generate a fresh independent sample without modifying the included database:
+If pytest is installed, `pytest -q` also runs the tests. Tests use fixed OCR text
+and do not require Tesseract.
 
-```sh
-python3 importer.py fixtures --output /tmp/invoice-output --database /tmp/invoice-demo.sqlite3
-```
+## Outputs and repeatability
 
-Use a new database path if that demo database already exists. Repeating the import
-against the same database updates scan entries and leaves the invoice count unchanged.
+- `output/results.json` contains fields, status, review reasons, validation checks
+  and the OCR file path relative to the output directory.
+- `output/needs_review.json` contains only records requiring review.
+- `output/ocr/<filename>.txt` contains the raw OCR text. A failed attempt preserves
+  any previous text file.
+- `invoices.sqlite3` contains invoices, scans and migration history.
 
-## Outputs and decisions
+A repeat import keeps the original scan valid and the other matching scans
+marked duplicate. With unchanged inputs and OCR text, results and scan rows
+remain unchanged. Scan identity is the resolved absolute path, independent of
+the working directory. The SHA-256 hash records the image bytes. Moving the
+image creates a new scan entry. A database moved to another machine may contain
+paths specific to the original machine.
 
-- `output/results.json`: extracted fields, status and review reasons per scan.
-- `output/ocr/<filename>.txt`: unmodified Tesseract stdout for each image.
-- `invoices.sqlite3`: invoice and scan tables, created from `schema.sql`.
-- Amount fields are integer minor units (paise for INR); 120050 means INR 1200.50.
-  Supported currencies are INR, USD, EUR and GBP, all with two decimal places.
+Exit code 0 means all files were processed, including records needing review for
+data reasons. Exit code 1 indicates an OCR or processing error or a missing
+Tesseract executable. Missing Tesseract leaves the database and outputs untouched.
+Per-file failures retain previous raw text and invoice links and record the
+error for review.
 
-The unique key is the whitespace-normalized, case-folded vendor name plus invoice
-number. Invoice numbers can repeat across vendors. Matching keys must also agree
-on date, currency and amounts; conflicts go to review. Each scan is tracked by
-its path relative to the working directory, with raw text and an invoice reference where applicable. Moving a
-file creates a new scan entry. Reimporting the same path replaces its scan
-record; previously stored invoices are retained.
+## Database and validation
 
-ISO dates are accepted. A slash date is resolved only if one interpretation
-matches an existing validated invoice with the same key, currency and amounts.
-Otherwise it goes to review. Unambiguous records are processed first so the
-copy can be corroborated on the first import. Raw text preserves the original
-date. OCR failures are recorded for review and processing continues.
+SQL migrations live in `migrations/` and are applied in filename order.
+`schema_migrations` records each version and application time. The runner also
+upgrades the original schema, resolving legacy scan paths against the current
+working directory. A legacy image that is unavailable has no hash.
+
+The unique key is the whitespace-normalized, case-folded vendor name plus
+invoice number. Matching keys must agree on date, currency and amounts.
+Conflicts go to review. Money is stored in integer minor units, including paise
+for INR. Supported currencies are INR, USD, EUR and GBP.
+
+ISO dates are accepted. A slash date is resolved only if an interpretation
+matches a stored validated invoice with the same key, currency and amounts.
+Unambiguous records are processed first to allow corroboration on the first
+import.
 
 ## Assumptions and limitations
 
-This parser expects English, one label and value per line, and plain decimal
-amounts with optional comma thousands separators. It does not infer missing
-fields, tax rates, currencies or dates. OCR errors can still produce plausible
-but incorrect values. Vendor aliases and invoice number reuse by the same vendor
-are not resolved automatically. The sample contains two invoices, one linked
-copy and one record requiring review for a missing date and inconsistent total.
-
-A production review screen should display the image, raw OCR and extracted
-values, record the reviewer and correction history, and revalidate before
-posting. Add bounded OCR retries with image preprocessing for low quality scans.
-Concurrent writers and crash-safe output publication would need additional
-coordination. Database writes for a batch use one transaction; output files are
-written separately.
+The parser expects English labels and values on separate lines, with plain
+decimal amounts and optional comma thousands separators. OCR can produce
+plausible but incorrect values. Vendor aliases and invoice number reuse by the
+same vendor require review. A production review screen should show the image,
+OCR and extracted values, record corrections and revalidate before posting.
+Bounded retries with image preprocessing could improve poor scans. Concurrent
+writers and crash-safe publication of output files need additional coordination.
 
 ## Python/database issue
 

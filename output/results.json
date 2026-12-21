@@ -1,5 +1,30 @@
 [
   {
+    "source_filename": "invoice-101-copy.png",
+    "fields": {
+      "invoice_number": "TNM-101",
+      "vendor": "ACME OFFICE SUPPLIES",
+      "invoice_date": "2026-10-01",
+      "currency": "INR",
+      "subtotal": 120050,
+      "tax": 21609,
+      "total": 141659
+    },
+    "status": "duplicate",
+    "review_reasons": [],
+    "invoice_id": 1,
+    "ocr_file": "ocr/invoice-101-copy.png.txt",
+    "validation": {
+      "passed": true,
+      "checks": {
+        "required_fields": true,
+        "date_valid": true,
+        "currency_valid": true,
+        "totals_match": true
+      }
+    }
+  },
+  {
     "source_filename": "invoice-101.png",
     "fields": {
       "invoice_number": "TNM-101",
@@ -12,7 +37,17 @@
     },
     "status": "valid",
     "review_reasons": [],
-    "invoice_id": 1
+    "invoice_id": 1,
+    "ocr_file": "ocr/invoice-101.png.txt",
+    "validation": {
+      "passed": true,
+      "checks": {
+        "required_fields": true,
+        "date_valid": true,
+        "currency_valid": true,
+        "totals_match": true
+      }
+    }
   },
   {
     "source_filename": "invoice-102.png",
@@ -27,22 +62,17 @@
     },
     "status": "valid",
     "review_reasons": [],
-    "invoice_id": 2
-  },
-  {
-    "source_filename": "invoice-101-copy.png",
-    "fields": {
-      "invoice_number": "TNM-101",
-      "vendor": "ACME OFFICE SUPPLIES",
-      "invoice_date": "2026-10-01",
-      "currency": "INR",
-      "subtotal": 120050,
-      "tax": 21609,
-      "total": 141659
-    },
-    "status": "duplicate",
-    "review_reasons": [],
-    "invoice_id": 1
+    "invoice_id": 2,
+    "ocr_file": "ocr/invoice-102.png.txt",
+    "validation": {
+      "passed": true,
+      "checks": {
+        "required_fields": true,
+        "date_valid": true,
+        "currency_valid": true,
+        "totals_match": true
+      }
+    }
   },
   {
     "source_filename": "invoice-103-review.png",
@@ -60,6 +90,16 @@
       "invoice_date: missing",
       "subtotal + tax does not equal total"
     ],
-    "invoice_id": null
+    "invoice_id": null,
+    "ocr_file": "ocr/invoice-103-review.png.txt",
+    "validation": {
+      "passed": false,
+      "checks": {
+        "required_fields": false,
+        "date_valid": false,
+        "currency_valid": true,
+        "totals_match": false
+      }
+    }
   }
 ]

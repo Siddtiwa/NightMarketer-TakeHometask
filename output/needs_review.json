@@ -1,0 +1,18 @@
+[
+  {
+    "source_filename": "invoice-103-review.png",
+    "fields": {
+      "invoice_number": "TNM-103",
+      "vendor": "Gamma Paper Co",
+      "invoice_date": null,
+      "currency": "INR",
+      "subtotal": 100000,
+      "tax": 18000,
+      "total": 117000
+    },
+    "review_reasons": [
+      "invoice_date: missing",
+      "subtotal + tax does not equal total"
+    ]
+  }
+]
